@@ -6,6 +6,9 @@ use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Arr;
 use ReCaptcha\ReCaptcha;
+use ReCaptcha\RequestMethod\CurlPost;
+use ReCaptcha\RequestMethod\Post;
+use ReCaptcha\Response;
 
 class Captcha
 {
@@ -195,6 +198,20 @@ class Captcha
      */
     public function verify($response, $clientIp = null, $options = [])
     {
+        return $this->verifyResponse($response, $clientIp, $options)->isSuccess();
+    }
+
+    /**
+     * Verify captcha and get the full response
+     *
+     * @param string $response
+     * @param string|null $clientIp
+     * @param array $options
+     *
+     * @return Response
+     */
+    public function verifyResponse($response, $clientIp = null, $options = [])
+    {
         /*
          * google/recaptcha 2.x declares `verify(string $response, ?string $remoteIp)`,
          * so request input has to be normalized before it reaches the sdk.
@@ -202,15 +219,102 @@ class Captcha
          * instead of failing validation.
          */
         $response = is_scalar($response) ? (string) $response : '';
-        if ($response === '') {
-            return false;
-        }
         $clientIp = is_scalar($clientIp) ? (string) $clientIp : null;
-        $getRequestMethod = $this->optionOrConfig($options, 'request_method');
-        $requestMethod = is_string($getRequestMethod) ? $this->app->call($getRequestMethod) : null;
-        $reCaptCha = new ReCaptcha((string) $this->optionOrConfig($options, 'secret'), $requestMethod);
+        $reCaptCha = new ReCaptcha(
+            (string) $this->optionOrConfig($options, 'secret'),
+            $this->resolveRequestMethod($options)
+        );
+        $this->applyVerificationOptions($reCaptCha, $options);
 
-        return $reCaptCha->verify($response, $clientIp)->isSuccess();
+        return $reCaptCha->verify($response, $clientIp);
+    }
+
+    /**
+     * Resolve the request method from the runtime options or the config
+     *
+     * @param array $options
+     *
+     * @return \ReCaptcha\RequestMethod|null
+     */
+    protected function resolveRequestMethod($options = [])
+    {
+        $getRequestMethod = $this->optionOrConfig($options, 'request_method');
+        if (is_string($getRequestMethod)) {
+            return $this->app->call($getRequestMethod);
+        }
+
+        return $this->createRequestMethod(
+            $this->optionOrConfig($options, 'site_verify_url'),
+            $this->optionOrConfig($options, 'request_timeout')
+        );
+    }
+
+    /**
+     * Create a request method for a custom site verify url or timeout
+     *
+     * @param string|null $siteVerifyUrl
+     * @param int|string|null $timeout
+     *
+     * @return \ReCaptcha\RequestMethod|null
+     */
+    protected function createRequestMethod($siteVerifyUrl = null, $timeout = null)
+    {
+        $siteVerifyUrl = empty($siteVerifyUrl) ? null : (string) $siteVerifyUrl;
+        $timeout = (null === $timeout || '' === $timeout) ? null : (int) $timeout;
+        if (null === $siteVerifyUrl && null === $timeout) {
+            return null;
+        }
+        /*
+         * google/recaptcha 2.x takes the site verify url as first transport argument,
+         * 1.x wraps curl in an object (``Post`` takes the url on both versions).
+         * The timeout argument is only used by 2.1 and later.
+         */
+        $sdkVersion = str_replace('php_', '', (string) ReCaptcha::VERSION);
+        $urlAsFirstArgument = version_compare($sdkVersion, '2.0.0', '>=');
+        $timeout = null === $timeout ? 60 : $timeout;
+        if (function_exists('curl_version')) {
+            return $urlAsFirstArgument
+                ? new CurlPost($siteVerifyUrl, $timeout)
+                : new CurlPost(null, $siteVerifyUrl);
+        }
+
+        return new Post($siteVerifyUrl, $timeout);
+    }
+
+    /**
+     * Apply the optional server side checks to the client
+     *
+     * @param ReCaptcha $reCaptcha
+     * @param array $options
+     *
+     * @return void
+     */
+    protected function applyVerificationOptions(ReCaptcha $reCaptcha, $options = [])
+    {
+        // The server side checks are only available since google/recaptcha 1.2.
+        if (!method_exists($reCaptcha, 'setExpectedHostname')) {
+            return;
+        }
+        $hostname = $this->optionOrConfig($options, 'expected_hostname');
+        if (null !== $hostname && '' !== $hostname) {
+            $reCaptcha->setExpectedHostname((string) $hostname);
+        }
+        $apkPackageName = $this->optionOrConfig($options, 'expected_apk_package_name');
+        if (null !== $apkPackageName && '' !== $apkPackageName) {
+            $reCaptcha->setExpectedApkPackageName((string) $apkPackageName);
+        }
+        $action = $this->optionOrConfig($options, 'expected_action');
+        if (null !== $action && '' !== $action) {
+            $reCaptcha->setExpectedAction((string) $action);
+        }
+        $scoreThreshold = $this->optionOrConfig($options, 'score_threshold');
+        if (null !== $scoreThreshold && '' !== $scoreThreshold) {
+            $reCaptcha->setScoreThreshold((float) $scoreThreshold);
+        }
+        $challengeTimeout = $this->optionOrConfig($options, 'challenge_timeout');
+        if (null !== $challengeTimeout && '' !== $challengeTimeout) {
+            $reCaptcha->setChallengeTimeout((int) $challengeTimeout);
+        }
     }
 
     /**

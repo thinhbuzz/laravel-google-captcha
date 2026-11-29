@@ -19,6 +19,12 @@
 
 - [x] Custom request method
 
+- [x] Server side checks (hostname, action, score, challenge timeout)
+
+- [x] Full response with score, action and error codes
+
+- [x] Custom site verify url and request timeout
+
 - [x] Using difference key
 
 - [x] Dynamic options on runtime
@@ -134,6 +140,26 @@ CAPTCHA_SECRET=[secret-key]
 CAPTCHA_SITEKEY=[site-key]
 ```
 
+All of the following are optional, an empty value skips the check:
+
+```
+CAPTCHA_EXPECTED_HOSTNAME=[your-domain.com]
+CAPTCHA_EXPECTED_APK_PACKAGE_NAME=[apk-package-name]
+CAPTCHA_EXPECTED_ACTION=[action]
+CAPTCHA_SCORE_THRESHOLD=0.5
+CAPTCHA_CHALLENGE_TIMEOUT=120
+CAPTCHA_SITE_VERIFY_URL=https://www.recaptcha.net/recaptcha/api/siteverify
+CAPTCHA_REQUEST_TIMEOUT=10
+```
+
+> `expected_hostname`, `expected_apk_package_name`, `expected_action`, `score_threshold` and
+> `challenge_timeout` are checked on the server, they can also be passed on runtime (see below).
+> They need `google/recaptcha` 1.2 or later, `expected_action` and `score_threshold` only make
+> sense for reCAPTCHA v3.
+> `site_verify_url` is useful on networks where `www.google.com` is not reachable, and
+> `request_timeout` needs `google/recaptcha` 2.1 or later. Both are ignored when a custom
+> `request_method` is configured.
+
 ## Usage
 
 ### View example
@@ -192,6 +218,42 @@ use Illuminate\Support\Facades\Input;
 $validate = Validator::make(Input::all(), [
     'g-recaptcha-response' => 'required|captcha'
 ]);
+```
+
+### Server side checks
+
+The optional checks from the config file can be overridden on runtime, per call:
+
+```php
+app('captcha')->verify($token, $request->getClientIp(), [
+    'expected_hostname' => 'example.com',
+    'expected_action' => 'newsletter',
+    'score_threshold' => 0.7,
+]);
+```
+
+or from the validation rule, using the `key:value` syntax:
+
+```php
+$validate = Validator::make(Input::all(), [
+    'g-recaptcha-response' => 'required|captcha:expected_action:newsletter,score_threshold:0.7',
+]);
+```
+
+### Full response
+
+`verify()` returns a boolean, use `verifyResponse()` when you need the score, the action or the
+error codes:
+
+```php
+$response = app('captcha')->verifyResponse($token, $request->getClientIp());
+
+$response->isSuccess();     // bool
+$response->getHostname();   // string
+$response->getScore();      // float|null, reCAPTCHA v3
+$response->getAction();     // string, reCAPTCHA v3
+$response->getErrorCodes(); // array
+$response->hasErrorCode('score-threshold-not-met'); // google/recaptcha 2.2 or later
 ```
 
 ### Testing
