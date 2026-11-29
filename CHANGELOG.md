@@ -2,7 +2,7 @@
 
 All Notable changes to Packager will be documented in this file.
 
-## Unreleased
+## Version 2.4
 - Support google/recaptcha 2.x (installed automatically on PHP >= 8.4, 1.x is kept for older versions)
 - Normalize the captcha response and client ip to strings before calling the sdk, so non-string request input fails validation instead of throwing a `TypeError`
 - Optional server side checks: `expected_hostname`, `expected_apk_package_name`, `expected_action`, `score_threshold` and `challenge_timeout`
