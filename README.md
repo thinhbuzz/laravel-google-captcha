@@ -9,6 +9,8 @@
 
 - [x] Support Laravel 5/6/7/8/9/10/11/12/13
 
+- [x] Support google/recaptcha 1.x and 2.x
+
 - [x] Multiple captcha on page
 
 - [x] Reset captcha
@@ -41,6 +43,9 @@ composer require buzz/laravel-google-captcha
 ```
 
 Update your packages with ```composer update``` or install with ```composer install```.
+
+> `google/recaptcha` 2.x requires PHP >= 8.4 and is installed automatically on those versions,
+> older PHP versions keep using `google/recaptcha` 1.x. The package supports both.
 
 ## Setup
 
@@ -113,6 +118,12 @@ class CustomRequestCaptcha
     }
 }
 ```
+
+> **google/recaptcha 2.x (installed on PHP >= 8.4) changed the request method API.** The `Curl` and
+> `Socket` wrapper classes were removed, so use `new \ReCaptcha\RequestMethod\CurlPost($siteVerifyUrl)`
+> instead of `new \ReCaptcha\RequestMethod\CurlPost(new \ReCaptcha\RequestMethod\Curl(...))`, and a
+> custom request method must declare `public function submit(\ReCaptcha\RequestParameters $params): string;`.
+> `\ReCaptcha\RequestMethod\Post` works with both 1.x and 2.x.
 
 ## Configuration
 

@@ -188,19 +188,27 @@ class Captcha
      * Verify captcha
      *
      * @param string $response
-     * @param string $clientIp
+     * @param string|null $clientIp
      * @param array $options
      *
      * @return bool
      */
     public function verify($response, $clientIp = null, $options = [])
     {
-        if (empty($response)) {
+        /*
+         * google/recaptcha 2.x declares `verify(string $response, ?string $remoteIp)`,
+         * so request input has to be normalized before it reaches the sdk.
+         * Otherwise a crafted `g-recaptcha-response[]=` payload throws a TypeError
+         * instead of failing validation.
+         */
+        $response = is_scalar($response) ? (string) $response : '';
+        if ($response === '') {
             return false;
         }
+        $clientIp = is_scalar($clientIp) ? (string) $clientIp : null;
         $getRequestMethod = $this->optionOrConfig($options, 'request_method');
         $requestMethod = is_string($getRequestMethod) ? $this->app->call($getRequestMethod) : null;
-        $reCaptCha = new ReCaptcha($this->optionOrConfig($options, 'secret'), $requestMethod);
+        $reCaptCha = new ReCaptcha((string) $this->optionOrConfig($options, 'secret'), $requestMethod);
 
         return $reCaptCha->verify($response, $clientIp)->isSuccess();
     }
